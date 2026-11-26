@@ -1,4 +1,4 @@
-# 🌸 SakhiVani — साखी वाणी
+# SakhiVani 
 ### Real-Time Vernacular Voice AI for Women-Led Micro-Enterprises & Community Wellness
 > **Built for the Google Gemini: Real-World Voice AI Challenge** · Platform-Independent & Vercel Native
 
@@ -22,7 +22,7 @@
 
 3. **Action Execution Path (Voice → Understanding → Gemini Reasoning → Action Execution → Outcome)**:
    - **Dual Engine Architecture**:
-     - **✨ Gemini 3.8 Live API Mode**: Client obtains an ephemeral token via `POST /api/token` and opens a direct browser-to-Gemini WebSocket streaming 16kHz PCM audio up and 24kHz PCM down, executing real-time serverless actions with sub-second turn-taking and immediate barge-in cancellation.
+     - ** Gemini 3.8 Live API Mode**: Client obtains an ephemeral token via `POST /api/token` and opens a direct browser-to-Gemini WebSocket streaming 16kHz PCM audio up and 24kHz PCM down, executing real-time serverless actions with sub-second turn-taking and immediate barge-in cancellation.
      - **⚡ Interactive Voice Simulator Mode**: A zero-config in-browser voice engine with speech synthesis, live waveforms, and simulated millisecond turn-taking—guaranteeing that judges and evaluators on Vercel can test the end-to-end loop immediately even before configuring cloud API keys.
    - **Transactional Tools Executed**:
      - `upsert_listing`: Publishes or updates homemade food, craft, or mentoring catalog entries.
@@ -51,7 +51,7 @@
   - Live Seller Earnings & Platform Fee Ledger.
   - Real-time Inventory & Catalog Mutation Table.
   - Peer Wellness & Counselor Desk.
-  - 🚨 Covert Safety Sentinel Monitor (NGO-181 Dispatch Queue).
+  -  Covert Safety Sentinel Monitor (NGO-181 Dispatch Queue).
   - Chai & Skill Circle Audio Cards.
 
 ---
