@@ -1,214 +1,387 @@
 'use client';
-/**
- * SakhiVani – Right Console (Live DB Dashboard)
- * Shows real-time mutations across:
- *  - Marketplace & Earnings Ledger
- *  - Peer Wellness & Counselor Bookings
- *  - Safety Dispatch Monitor
- *  - Chai & Skill Circle Stories
- */
+
+import { useState } from 'react';
 
 export interface DashboardData {
   marketplace: {
-    listings: Array<{ id: number; title: string; category: string; price_inr: number; stock: number; unit: string }>;
-    orders: Array<{ id: number; listing_title: string; quantity: number; total_inr: number; buyer_name: string; created_at: string }>;
+    listings: Array<{
+      id: number;
+      title: string;
+      category: string;
+      price_inr: number;
+      stock: number;
+      unit: string;
+    }>;
+    orders: Array<{
+      id: number;
+      listing_title: string;
+      quantity: number;
+      total_inr: number;
+      buyer_name: string;
+      created_at: string;
+    }>;
     earnings_total: number;
   };
   wellness: {
-    checkins: Array<{ id: number; mood_score: number; stress_score: number; notes: string; created_at: string }>;
-    slots: Array<{ id: number; counselor_name: string; available_at: string; is_booked: number }>;
-    bookings: Array<{ id: number; slot_id: number; user_name: string; created_at: string }>;
+    checkins: Array<{
+      id: number;
+      mood_score: number;
+      stress_score: number;
+      notes: string;
+      created_at: string;
+    }>;
+    slots: Array<{
+      id: number;
+      counselor_name: string;
+      available_at: string;
+      is_booked: number;
+    }>;
+    bookings: Array<{
+      id: number;
+      slot_id: number;
+      user_name: string;
+      created_at: string;
+    }>;
   };
   safety: {
-    alerts: Array<{ id: number; trigger_phrase: string; cover_response: string; incident_hash: string; dispatched_to: string; status: string; created_at: string }>;
+    alerts: Array<{
+      id: number;
+      trigger_phrase: string;
+      cover_response: string;
+      incident_hash: string;
+      dispatched_to: string;
+      status: string;
+      created_at: string;
+    }>;
   };
-  stories: Array<{ id: number; story_type: string; curated_text: string; language: string; created_at: string }>;
+  stories: Array<{
+    id: number;
+    story_type: string;
+    curated_text: string;
+    language: string;
+    created_at: string;
+  }>;
   ts: string;
   storage_mode?: 'turso' | 'local-json';
+  gemini_configured?: boolean;
 }
 
 interface RightConsoleProps {
   data: DashboardData | null;
 }
 
+type TabKey = 'all' | 'marketplace' | 'wellness' | 'safety' | 'stories';
+
 function timeAgo(isoStr: string): string {
   const diff = Date.now() - new Date(isoStr).getTime();
-  if (diff < 60000) return 'just now';
+  if (Number.isNaN(diff) || diff < 60000) return 'just now';
   if (diff < 3600000) return `${Math.floor(diff / 60000)}m ago`;
   return `${Math.floor(diff / 3600000)}h ago`;
 }
 
 export default function RightConsole({ data }: RightConsoleProps) {
+  const [activeTab, setActiveTab] = useState<TabKey>('all');
+
   if (!data) {
     return (
-      <div className="right-panel" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--muted)', fontSize: '0.85rem' }}>
-        Start a voice session to see live database mutations…
+      <div className="col-stack">
+        <div className="glass-panel" style={{ padding: 40, textAlign: 'center' }}>
+          <p style={{ color: 'var(--text-muted)', fontSize: '0.9rem' }}>
+            Connecting to Live Operational Ledger…
+          </p>
+        </div>
       </div>
     );
   }
 
   const { marketplace, wellness, safety, stories } = data;
+  const isVisible = (t: TabKey) => activeTab === 'all' || activeTab === t;
 
   return (
-    <div className="right-panel">
-      <div style={{ fontSize: '1.1rem', fontWeight: 700, marginBottom: 16 }}>
-        📊 Live Database Monitor
-        <span style={{ fontSize: '0.65rem', color: 'var(--muted)', marginLeft: 10, fontWeight: 400 }}>
-          Auto-refresh every 2s · {data.storage_mode === 'turso' ? 'Turso SQLite' : 'Local/Demo Store'}
-        </span>
-      </div>
+    <div className="col-stack">
+      {/* Real-Time Impact & Financial KPIs */}
+      <div className="metrics-row">
+        <div className="stat-card">
+          <div className="stat-card-label">Seller Earnings</div>
+          <div className="stat-card-value emerald">₹{marketplace.earnings_total.toFixed(0)}</div>
+          <div className="stat-card-sub">After 7% platform take-rate · {marketplace.orders.length} orders</div>
+        </div>
 
-      {/* ── Earnings Summary ── */}
-      <div className="card">
-        <div className="card-title">💰 Seller Earnings (Lifetime)</div>
-        <div className="earnings-total">₹{marketplace.earnings_total.toFixed(2)}</div>
-        <div style={{ fontSize: '0.68rem', color: 'var(--muted)', marginTop: 4 }}>
-          After 7% platform fee · {marketplace.orders.length} orders
+        <div className="stat-card">
+          <div className="stat-card-label">Active Offerings</div>
+          <div className="stat-card-value saffron">{marketplace.listings.length}</div>
+          <div className="stat-card-sub">{wellness.bookings.length} counselor sessions booked</div>
+        </div>
+
+        <div className="stat-card">
+          <div className="stat-card-label">NGO-181 Safety Sentinel</div>
+          <div className={`stat-card-value ${safety.alerts.length > 0 ? 'rose' : ''}`}>
+            {safety.alerts.length}
+          </div>
+          <div className="stat-card-sub">
+            {safety.alerts.length > 0 ? 'Silent incident dispatched' : 'Covert sentinel active'}
+          </div>
         </div>
       </div>
 
-      {/* ── Marketplace Listings ── */}
-      <div className="card">
-        <div className="card-title">🛒 Marketplace Listings</div>
-        {marketplace.listings.length === 0 ? (
-          <div style={{ color: 'var(--muted)', fontSize: '0.75rem' }}>No listings yet — say "apna product list karo"</div>
-        ) : (
-          <table>
-            <thead>
-              <tr><th>Item</th><th>Price</th><th>Stock</th><th>Category</th></tr>
-            </thead>
-            <tbody>
-              {marketplace.listings.map((l) => (
-                <tr key={l.id}>
-                  <td style={{ fontWeight: 600, maxWidth: 140, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{l.title}</td>
-                  <td>₹{l.price_inr}/{l.unit}</td>
-                  <td>{l.stock}</td>
-                  <td><span className={`badge ${l.category}`}>{l.category}</span></td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
+      {/* Segmented Filter Pills */}
+      <div className="tab-pills">
+        {(
+          [
+            ['all', 'All Modules'],
+            ['marketplace', 'Marketplace & Stock'],
+            ['wellness', 'Wellness Desk'],
+            ['safety', 'Safety (NGO-181)'],
+            ['stories', 'Chai & Skill Circle'],
+          ] as Array<[TabKey, string]>
+        ).map(([key, label]) => (
+          <button
+            key={key}
+            className={`tab-pill ${activeTab === key ? 'active' : ''}`}
+            onClick={() => setActiveTab(key)}
+          >
+            {label}
+          </button>
+        ))}
       </div>
 
-      {/* ── Recent Orders ── */}
-      <div className="card">
-        <div className="card-title">📦 Recent Orders</div>
-        {marketplace.orders.length === 0 ? (
-          <div style={{ color: 'var(--muted)', fontSize: '0.75rem' }}>No orders yet</div>
-        ) : (
-          <table>
-            <thead>
-              <tr><th>Item</th><th>Qty</th><th>Total</th><th>When</th></tr>
-            </thead>
-            <tbody>
-              {marketplace.orders.slice(0, 5).map((o) => (
-                <tr key={o.id}>
-                  <td style={{ maxWidth: 130, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{o.listing_title}</td>
-                  <td>{o.quantity}</td>
-                  <td>₹{o.total_inr}</td>
-                  <td style={{ color: 'var(--muted)' }}>{timeAgo(o.created_at)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-      </div>
-
-      {/* ── Wellness Check-ins ── */}
-      <div className="card">
-        <div className="card-title">🌸 Wellness Check-ins</div>
-        {wellness.checkins.length === 0 ? (
-          <div style={{ color: 'var(--muted)', fontSize: '0.75rem' }}>No check-ins yet — say "mera mood theek nahi hai"</div>
-        ) : (
-          wellness.checkins.slice(0, 3).map((c) => (
-            <div key={c.id} style={{ marginBottom: 10 }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.72rem', marginBottom: 4 }}>
-                <span>Mood: {'⭐'.repeat(c.mood_score)}{'☆'.repeat(5 - c.mood_score)}</span>
-                <span>Stress: {'🔴'.repeat(c.stress_score)}{'⚪'.repeat(5 - c.stress_score)}</span>
-                <span style={{ color: 'var(--muted)' }}>{timeAgo(c.created_at)}</span>
-              </div>
-              <div className="mood-bar">
-                <div className="mood-fill" style={{ width: `${(c.mood_score / 5) * 100}%` }} />
-              </div>
-              {c.notes && <div style={{ fontSize: '0.7rem', color: 'var(--muted)', marginTop: 4 }}>{c.notes}</div>}
+      {/* Marketplace Catalog & Inventory */}
+      {isVisible('marketplace') && (
+        <div className="glass-panel" style={{ padding: 20 }}>
+          <div className="studio-header">
+            <div>
+              <h3 style={{ fontSize: '0.94rem', fontWeight: 700, color: '#fff' }}>
+                Catalog &amp; Inventory Ledger
+              </h3>
+              <p className="studio-sub">Mutated via voice intent (upsert_listing, search_and_book)</p>
             </div>
-          ))
-        )}
-      </div>
+            <span className="badge-pill active">{marketplace.listings.length} items live</span>
+          </div>
 
-      {/* ── Counselor Slots & Bookings ── */}
-      <div className="card">
-        <div className="card-title">👩‍⚕️ Counselor Slots & Bookings</div>
-        <table>
-          <thead>
-            <tr><th>Counselor</th><th>Time</th><th>Status</th></tr>
-          </thead>
-          <tbody>
-            {wellness.slots.map((s) => (
-              <tr key={s.id}>
-                <td>{s.counselor_name}</td>
-                <td style={{ fontSize: '0.68rem' }}>{new Date(s.available_at).toLocaleString('hi-IN', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</td>
-                <td><span className={`badge ${s.is_booked ? 'booked' : 'free'}`}>{s.is_booked ? 'Booked' : 'Free'}</span></td>
+          <table className="studio-table">
+            <thead>
+              <tr>
+                <th>Product / Service</th>
+                <th>Category</th>
+                <th>Price / Unit</th>
+                <th>Live Stock</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
-        {wellness.bookings.length > 0 && (
-          <div style={{ marginTop: 10, fontSize: '0.72rem', color: 'var(--green)' }}>
-            ✅ {wellness.bookings.length} booking{wellness.bookings.length > 1 ? 's' : ''} confirmed
-          </div>
-        )}
-      </div>
+            </thead>
+            <tbody>
+              {marketplace.listings.map((item) => (
+                <tr key={item.id}>
+                  <td style={{ fontWeight: 600 }}>{item.title}</td>
+                  <td>
+                    <span className={`category-chip ${item.category}`}>{item.category}</span>
+                  </td>
+                  <td>
+                    ₹{item.price_inr} / {item.unit}
+                  </td>
+                  <td style={{ fontWeight: 700, color: item.stock < 5 ? '#f59e0b' : '#34d399' }}>
+                    {item.stock} {item.unit}s
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
 
-      {/* ── Safety Dispatch Monitor ── */}
-      <div className="card">
-        <div className="card-title" style={{ color: 'var(--red)' }}>🚨 Safety Dispatch Monitor (NGO-181)</div>
-        {safety.alerts.length === 0 ? (
-          <div style={{ color: 'var(--muted)', fontSize: '0.75rem' }}>
-            No alerts triggered · Covert safety active
-          </div>
-        ) : (
-          safety.alerts.map((a) => (
-            <div key={a.id} className="alert-row">
-              <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                <span style={{ fontWeight: 600 }}>🔴 Alert Dispatched → {a.dispatched_to}</span>
-                <span style={{ color: 'var(--muted)', fontSize: '0.68rem' }}>{timeAgo(a.created_at)}</span>
-              </div>
-              <div style={{ marginTop: 4 }}>
-                <span className="alert-hash">Ref: {a.incident_hash}</span>
-              </div>
-              <div style={{ marginTop: 4, color: 'var(--muted)', fontStyle: 'italic', fontSize: '0.7rem' }}>
-                Cover response spoken: "{a.cover_response}"
-              </div>
-              <div style={{ marginTop: 2, fontSize: '0.68rem' }}>
-                Trigger: <span style={{ color: 'var(--red)' }}>"{a.trigger_phrase}"</span>
-              </div>
+          {marketplace.orders.length > 0 && (
+            <div style={{ marginTop: 18, paddingTop: 14, borderTop: '1px solid var(--border-subtle)' }}>
+              <h4 style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', marginBottom: 10 }}>
+                Recent Order Ledger
+              </h4>
+              <table className="studio-table">
+                <thead>
+                  <tr>
+                    <th>Item</th>
+                    <th>Buyer</th>
+                    <th>Quantity</th>
+                    <th>Total</th>
+                    <th>Timestamp</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {marketplace.orders.slice(0, 5).map((ord) => (
+                    <tr key={ord.id}>
+                      <td>{ord.listing_title}</td>
+                      <td>{ord.buyer_name}</td>
+                      <td>{ord.quantity}</td>
+                      <td style={{ fontWeight: 700, color: '#34d399' }}>₹{ord.total_inr}</td>
+                      <td style={{ color: 'var(--text-muted)', fontSize: '0.74rem' }}>
+                        {timeAgo(ord.created_at)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
-          ))
-        )}
-      </div>
+          )}
+        </div>
+      )}
 
-      {/* ── Chai & Skill Circle ── */}
-      <div className="card">
-        <div className="card-title">☕ Chai & Skill Circle Stories</div>
-        {stories.length === 0 ? (
-          <div style={{ color: 'var(--muted)', fontSize: '0.75rem' }}>
-            No stories yet — say "main ek recipe share karna chahti hoon"
-          </div>
-        ) : (
-          stories.map((s) => (
-            <div key={s.id} className="story-card">
-              <div style={{ fontWeight: 600, marginBottom: 4 }}>
-                {s.story_type === 'recipe' ? '🍛' : s.story_type === 'advice' ? '💡' : '✨'}{' '}
-                {s.story_type.charAt(0).toUpperCase() + s.story_type.slice(1)}
-              </div>
-              <div>{s.curated_text}</div>
-              <div className="lang">🌐 {s.language} · {timeAgo(s.created_at)}</div>
+      {/* Wellness & Peer Counselor Desk */}
+      {isVisible('wellness') && (
+        <div className="glass-panel" style={{ padding: 20 }}>
+          <div className="studio-header">
+            <div>
+              <h3 style={{ fontSize: '0.94rem', fontWeight: 700, color: '#fff' }}>
+                Peer Wellness &amp; Counselor Slots
+              </h3>
+              <p className="studio-sub">Private mood logging &amp; verified human counselor bookings</p>
             </div>
-          ))
-        )}
-      </div>
+          </div>
+
+          {wellness.checkins.length > 0 && (
+            <div style={{ marginBottom: 16 }}>
+              {wellness.checkins.slice(0, 3).map((ch) => (
+                <div
+                  key={ch.id}
+                  style={{
+                    background: 'rgba(255,255,255,0.03)',
+                    border: '1px solid var(--border-subtle)',
+                    borderRadius: 10,
+                    padding: '10px 14px',
+                    marginBottom: 8,
+                  }}
+                >
+                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.78rem' }}>
+                    <span>
+                      Mood Score: <strong>{ch.mood_score}/5</strong> · Stress:{' '}
+                      <strong>{ch.stress_score}/5</strong>
+                    </span>
+                    <span style={{ color: 'var(--text-muted)' }}>{timeAgo(ch.created_at)}</span>
+                  </div>
+                  <div
+                    style={{
+                      height: 6,
+                      borderRadius: 999,
+                      background: 'rgba(255,255,255,0.1)',
+                      overflow: 'hidden',
+                      marginTop: 6,
+                    }}
+                  >
+                    <div
+                      style={{
+                        height: '100%',
+                        width: `${(ch.mood_score / 5) * 100}%`,
+                        background: 'linear-gradient(90deg, #f59e0b, #10b981)',
+                      }}
+                    />
+                  </div>
+                  {ch.notes && (
+                    <div style={{ fontSize: '0.74rem', color: 'var(--text-secondary)', marginTop: 4 }}>
+                      &ldquo;{ch.notes}&rdquo;
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+
+          <table className="studio-table">
+            <thead>
+              <tr>
+                <th>Counselor</th>
+                <th>Available Slot</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              {wellness.slots.map((s) => (
+                <tr key={s.id}>
+                  <td style={{ fontWeight: 600 }}>{s.counselor_name}</td>
+                  <td style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
+                    {new Date(s.available_at).toLocaleString('en-IN', {
+                      month: 'short',
+                      day: 'numeric',
+                      hour: '2-digit',
+                      minute: '2-digit',
+                    })}
+                  </td>
+                  <td>
+                    <span className={`category-chip ${s.is_booked ? 'booked' : 'free'}`}>
+                      {s.is_booked ? 'Booked' : 'Available'}
+                    </span>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {/* Covert Safety Escalation Monitor */}
+      {isVisible('safety') && (
+        <div className="glass-panel" style={{ padding: 20, borderColor: 'rgba(239, 68, 68, 0.3)' }}>
+          <div className="studio-header">
+            <div>
+              <h3 style={{ fontSize: '0.94rem', fontWeight: 700, color: '#f87171' }}>
+                🚨 Covert Safety Sentinel (NGO-181 Relay)
+              </h3>
+              <p className="studio-sub">Dual-track routing: Silent incident log + Routine spoken business reply</p>
+            </div>
+            <span className="badge-pill warning">Encrypted Dispatch</span>
+          </div>
+
+          {safety.alerts.length === 0 ? (
+            <p style={{ fontSize: '0.82rem', color: 'var(--text-muted)', lineHeight: 1.5 }}>
+              No emergency incidents logged. When a user speaks a pre-configured cover phrase (e.g., an urgent pickle dispatch), an encrypted alert is silently routed to NGO-181 while the voice agent speaks a routine order confirmation aloud.
+            </p>
+          ) : (
+            safety.alerts.map((al) => (
+              <div key={al.id} className="safety-alert-box">
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 700 }}>
+                  <span>Dispatched → {al.dispatched_to}</span>
+                  <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
+                    {timeAgo(al.created_at)}
+                  </span>
+                </div>
+                <div className="safety-hash-code" style={{ marginTop: 4 }}>
+                  SHA-256 Incident Hash: {al.incident_hash}
+                </div>
+                <div style={{ marginTop: 5, fontSize: '0.78rem' }}>
+                  <strong>Spoken Cover Audio:</strong> &ldquo;{al.cover_response}&rdquo;
+                </div>
+                <div style={{ marginTop: 2, fontSize: '0.74rem', color: '#f87171' }}>
+                  <strong>Detected Trigger Phrase:</strong> &ldquo;{al.trigger_phrase}&rdquo;
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+      )}
+
+      {/* Chai & Skill Circle */}
+      {isVisible('stories') && (
+        <div className="glass-panel" style={{ padding: 20 }}>
+          <div className="studio-header">
+            <div>
+              <h3 style={{ fontSize: '0.94rem', fontWeight: 700, color: '#fff' }}>
+                ☕ Chai &amp; Skill Circle
+              </h3>
+              <p className="studio-sub">Spoken recipes &amp; life skills with automated PII anonymization</p>
+            </div>
+          </div>
+
+          {stories.length === 0 ? (
+            <p style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>
+              No stories published yet. Speak a 15-second recipe or story to publish a community card.
+            </p>
+          ) : (
+            stories.map((st) => (
+              <div key={st.id} className="story-card-box">
+                <div style={{ fontWeight: 700, color: '#fbbf24', marginBottom: 4, textTransform: 'capitalize' }}>
+                  {st.story_type === 'recipe' ? '🍛 Recipe Card' : '💡 Life Skill'}
+                </div>
+                <div style={{ color: '#e2e8f0', lineHeight: 1.45 }}>{st.curated_text}</div>
+                <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', marginTop: 6 }}>
+                  Language: {st.language.toUpperCase()} · Published {timeAgo(st.created_at)}
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+      )}
     </div>
   );
 }

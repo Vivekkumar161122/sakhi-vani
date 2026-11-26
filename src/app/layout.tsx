@@ -2,14 +2,17 @@ import type { Metadata } from 'next';
 import './globals.css';
 
 export const metadata: Metadata = {
-  title: 'SakhiVani – आपकी आवाज़, आपका व्यापार',
+  title: 'SakhiVani (साखी वाणी) — Vernacular Voice AI for Women Micro-Enterprises',
   description:
-    'Real-time vernacular voice AI for women-led micro-enterprises and community wellness across India.',
+    'Real-time vernacular voice AI built with Gemini Live API for women-led micro-enterprises, peer wellness, and covert safety.',
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="hi">
+    <html lang="en">
+      <head>
+        <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1" />
+      </head>
       <body>{children}</body>
     </html>
   );

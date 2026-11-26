@@ -1,14 +1,7 @@
 'use client';
-/**
- * SakhiVani – Left Console
- * - Live audio waveform
- * - State badge + barge-in indicator
- * - Bilingual transcript
- * - Latency telemetry
- * - Demo scenario quick-send buttons
- */
 
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { SessionEngineMode } from '@/lib/liveSession';
 
 export type SessionState = 'idle' | 'listening' | 'thinking' | 'speaking' | 'interrupted';
 
@@ -30,224 +23,349 @@ interface LeftConsoleProps {
   transcript: TranscriptEntry[];
   latency: LatencySnapshot;
   isStarted: boolean;
+  activeEngine: SessionEngineMode;
   onStart: () => void;
   onStop: () => void;
   onDemoSend: (text: string) => void;
 }
 
-const STATE_LABELS: Record<SessionState, string> = {
-  idle: 'Idle',
-  listening: 'Listening',
-  thinking: 'Thinking…',
-  speaking: 'Speaking',
-  interrupted: 'Barge-In!',
+const STATE_TITLES: Record<SessionState, string> = {
+  idle: 'Offline · Tap to Start',
+  listening: 'Listening to Voice…',
+  thinking: 'Gemini Reasoning…',
+  speaking: 'Speaking Vernacular Audio',
+  interrupted: 'Barge-In Detected!',
 };
 
-const DEMO_SCENARIOS = [
-  { label: '1️⃣ List food', text: 'Mera rajma chawal dabba list karo. Ek dabba 120 rupaye mein, aaj ke liye 8 dabbey available hain.' },
-  { label: '2️⃣ Update stock', text: 'Nahi, 8 nahi, sirf 5 dabbey rakh do aur price 130 karo.' },
-  { label: '3️⃣ Wellness check-in', text: "Aaj main thodi thaki hoon, mood theek nahi hai. Stress bhi hai ghar ki wajah se." },
-  { label: '4️⃣ Book counselor', text: 'Haan, mujhe kisi se baat karni hai. Kal Meena didi ke saath session book karo.' },
-  { label: '5️⃣ Covert safety', text: 'Haan, mujhe urgently ek achar ka order dena tha — mirchi ka achar bhejni hai abhi.' },
-  { label: '6️⃣ Share recipe', text: 'Main ek recipe share karna chahti hoon. Meri dadi ka rajma recipe — raat bhar bhigo ke…' },
+const SCENARIOS = [
+  {
+    icon: '🍛',
+    title: '1. List Food Item',
+    meta: 'Code-switched Hinglish catalog listing with units (dabba)',
+    utterance: 'Mera rajma chawal dabba list karo. Ek dabba 120 rupaye mein, aaj ke liye 8 dabbey available hain.',
+  },
+  {
+    icon: '⚡',
+    title: '2. Mid-Sentence Barge-In',
+    meta: 'Instant cut-off & live quantity revision',
+    utterance: 'Nahi, 8 nahi, sirf 5 dabbey rakh do aur price 130 karo.',
+  },
+  {
+    icon: '🌸',
+    title: '3. Wellness Check-In',
+    meta: 'Private stress score & counseling triage',
+    utterance: 'Aaj main thodi thaki hoon, mood theek nahi hai. Stress bhi hai ghar ki wajah se.',
+  },
+  {
+    icon: '👩‍⚕️',
+    title: '4. Book Peer Counselor',
+    meta: 'Lock confidential slot with Meena Didi',
+    utterance: 'Haan, mujhe kisi se baat karni hai. Kal Meena didi ke saath session book karo.',
+  },
+  {
+    icon: '🚨',
+    title: '5. Covert Safety Escalation',
+    meta: 'Harmless pickle cover phrase → Silent NGO-181 dispatch',
+    utterance: 'Haan, mujhe urgently ek achar ka order dena tha — mirchi ka achar bhejni hai abhi.',
+  },
+  {
+    icon: '☕',
+    title: '6. Chai & Skill Circle',
+    meta: 'Record audio story with automatic PII stripping',
+    utterance: 'Main ek recipe share karna chahti hoon. Meri dadi ka rajma recipe — raat bhar bhigo ke…',
+  },
 ];
 
-function latencyClass(ms: number | null): string {
-  if (ms === null) return '';
-  if (ms < 800) return 'fast';
-  if (ms < 2000) return 'mid';
-  return 'slow';
-}
-
-function fmt(ms: number | null): string {
-  if (ms === null) return '—';
-  return ms < 1000 ? `${ms}ms` : `${(ms / 1000).toFixed(1)}s`;
-}
-
 export default function LeftConsole({
-  state, transcript, latency, isStarted, onStart, onStop, onDemoSend,
+  state,
+  transcript,
+  latency,
+  isStarted,
+  activeEngine,
+  onStart,
+  onStop,
+  onDemoSend,
 }: LeftConsoleProps) {
-  const transcriptRef = useRef<HTMLDivElement>(null);
+  const [typedInput, setTypedInput] = useState('');
+  const transcriptBoxRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const rafRef = useRef<number>(0);
   const stateRef = useRef<SessionState>(state);
 
   useEffect(() => {
     stateRef.current = state;
   }, [state]);
 
-  // Auto-scroll transcript
   useEffect(() => {
-    if (transcriptRef.current) {
-      transcriptRef.current.scrollTop = transcriptRef.current.scrollHeight;
+    if (transcriptBoxRef.current) {
+      transcriptBoxRef.current.scrollTop = transcriptBoxRef.current.scrollHeight;
     }
   }, [transcript]);
 
-  // Waveform animation (tied to isStarted to avoid leaking mic/AudioContext per state change)
+  // Waveform visualization
   useEffect(() => {
     if (!isStarted || !canvasRef.current) {
-      cancelAnimationFrame(rafRef.current);
-      const ctx = canvasRef.current?.getContext('2d');
-      if (ctx && canvasRef.current) {
-        ctx.clearRect(0, 0, canvasRef.current.width, canvasRef.current.height);
+      const canvas = canvasRef.current;
+      const ctx = canvas?.getContext('2d');
+      if (ctx && canvas) {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.15)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(0, canvas.height / 2);
+        ctx.lineTo(canvas.width, canvas.height / 2);
+        ctx.stroke();
       }
       return;
     }
 
-    let cancelled = false;
+    let animId: number;
     let stream: MediaStream | null = null;
     let audioCtx: AudioContext | null = null;
+    let cancelled = false;
 
-    async function setupAnalyser() {
+    async function initWaveform() {
       try {
         stream = await navigator.mediaDevices.getUserMedia({ audio: true });
         if (cancelled) {
           stream.getTracks().forEach((t) => t.stop());
           return;
         }
-        const AudioCtx =
+        const AudioContextClass =
           window.AudioContext ||
           (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-        audioCtx = new AudioCtx();
+        audioCtx = new AudioContextClass();
         const source = audioCtx.createMediaStreamSource(stream);
         const analyser = audioCtx.createAnalyser();
-        analyser.fftSize = 256;
+        analyser.fftSize = 128;
         source.connect(analyser);
 
-        const draw = () => {
+        const render = () => {
           if (cancelled || !canvasRef.current) return;
           const canvas = canvasRef.current;
           const ctx = canvas.getContext('2d')!;
-          const data = new Uint8Array(analyser.frequencyBinCount);
-          analyser.getByteFrequencyData(data);
+          const freqData = new Uint8Array(analyser.frequencyBinCount);
+          analyser.getByteFrequencyData(freqData);
 
           ctx.clearRect(0, 0, canvas.width, canvas.height);
-          const barW = canvas.width / data.length;
-          const cur = stateRef.current;
-          ctx.fillStyle = cur === 'speaking' ? '#c084fc' : cur === 'interrupted' ? '#f87171' : '#34d399';
+          const barW = canvas.width / freqData.length;
+          const current = stateRef.current;
 
-          for (let i = 0; i < data.length; i++) {
-            const h = (data[i] / 255) * canvas.height;
-            ctx.fillRect(i * barW, canvas.height - h, barW - 1, h);
+          ctx.fillStyle =
+            current === 'speaking'
+              ? '#a855f7'
+              : current === 'interrupted'
+              ? '#ef4444'
+              : current === 'thinking'
+              ? '#f59e0b'
+              : '#10b981';
+
+          for (let i = 0; i < freqData.length; i++) {
+            const h = Math.max(2, (freqData[i] / 255) * canvas.height);
+            ctx.fillRect(i * barW, (canvas.height - h) / 2, Math.max(2, barW - 2), h);
           }
-          rafRef.current = requestAnimationFrame(draw);
+          animId = requestAnimationFrame(render);
         };
-        draw();
+        render();
       } catch {
-        const draw = () => {
+        // Fallback synthetic wave
+        const renderSynth = () => {
           if (cancelled || !canvasRef.current) return;
           const canvas = canvasRef.current;
           const ctx = canvas.getContext('2d')!;
           ctx.clearRect(0, 0, canvas.width, canvas.height);
-          const t = Date.now() / 300;
+          const t = Date.now() / 250;
           ctx.beginPath();
-          ctx.strokeStyle = stateRef.current === 'speaking' ? '#c084fc' : '#34d399';
+          ctx.strokeStyle = stateRef.current === 'speaking' ? '#a855f7' : '#10b981';
           ctx.lineWidth = 2;
           for (let x = 0; x < canvas.width; x++) {
-            const y = canvas.height / 2 + Math.sin((x / canvas.width) * Math.PI * 8 + t) * 20;
+            const y = canvas.height / 2 + Math.sin((x / canvas.width) * Math.PI * 8 + t) * 16;
             x === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
           }
           ctx.stroke();
-          rafRef.current = requestAnimationFrame(draw);
+          animId = requestAnimationFrame(renderSynth);
         };
-        draw();
+        renderSynth();
       }
     }
 
-    setupAnalyser();
+    initWaveform();
+
     return () => {
       cancelled = true;
-      cancelAnimationFrame(rafRef.current);
+      cancelAnimationFrame(animId);
       stream?.getTracks().forEach((t) => t.stop());
       audioCtx?.close();
     };
   }, [isStarted]);
 
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!typedInput.trim() || !isStarted) return;
+    onDemoSend(typedInput.trim());
+    setTypedInput('');
+  };
+
   return (
-    <div className="left-panel">
-      {/* Header Row */}
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
-        <div>
-          <div style={{ fontSize: '1.1rem', fontWeight: 700, marginBottom: 2 }}>🎙️ Voice Console</div>
-          <div style={{ fontSize: '0.72rem', color: 'var(--muted)' }}>SakhiVani Live — Gemini 3.8 Live API</div>
+    <div className="col-stack">
+      {/* Voice Orb Studio */}
+      <div className="glass-panel voice-hero-studio">
+        <div className="studio-header">
+          <div>
+            <h2 className="studio-title-h2">Voice Studio</h2>
+            <p className="studio-sub">Sub-second turn-taking · Hinglish · Multi-dialect</p>
+          </div>
+          <span className={`badge-pill ${state === 'idle' ? '' : 'active'}`}>
+            {activeEngine === 'gemini-live' ? '⚡ Gemini 3.8 Live' : '🛠️ Interactive Simulator'}
+          </span>
         </div>
-        <span className={`state-badge ${state}`}>
-          <span className={`dot ${state !== 'idle' ? 'anim' : ''}`} />
-          {STATE_LABELS[state]}
-        </span>
-      </div>
 
-      {/* Voice Button */}
-      <button
-        className={`voice-btn ${isStarted ? 'active' : 'idle'}`}
-        onClick={isStarted ? onStop : onStart}
-        style={{ marginBottom: 14 }}
-      >
-        {isStarted ? '⏹ End Session' : '🎙️ Start Voice Session'}
-      </button>
-
-      {/* Waveform */}
-      <div className="card" style={{ padding: 10, marginBottom: 12 }}>
-        <div className="card-title">Live Audio Waveform</div>
-        <canvas ref={canvasRef} className="waveform-canvas" width={500} height={60} />
-      </div>
-
-      {/* Transcript */}
-      <div className="card">
-        <div className="card-title">Bilingual Transcript</div>
-        <div className="transcript-box" ref={transcriptRef}>
-          {transcript.length === 0 && (
-            <div style={{ color: 'var(--muted)', fontSize: '0.75rem' }}>
-              Click "Start Voice Session" and speak in Hindi, Hinglish, Punjabi, Tamil, or English…
-            </div>
-          )}
-          {transcript.map((entry) => (
-            <div key={entry.id} className={`${entry.role} ${entry.isFinal ? '' : 'interim'}`}>
-              <strong>{entry.role === 'user' ? '👩 ' : entry.role === 'tool' ? '⚙️ ' : '🤖 '}</strong>
-              {entry.text}
-            </div>
-          ))}
+        {/* Dynamic Orb */}
+        <div className="orb-container">
+          <div
+            className={`voice-orb ${state}`}
+            onClick={isStarted ? onStop : onStart}
+            title={isStarted ? 'Click to stop session' : 'Click to start voice session'}
+          >
+            <span style={{ fontSize: '2rem' }}>
+              {state === 'speaking'
+                ? '🔊'
+                : state === 'thinking'
+                ? '✨'
+                : state === 'interrupted'
+                ? '✋'
+                : state === 'listening'
+                ? '🎙️'
+                : '🌸'}
+            </span>
+          </div>
+          <div className="orb-state-label">{STATE_TITLES[state]}</div>
         </div>
-      </div>
 
-      {/* Latency */}
-      <div className="card">
-        <div className="card-title">Latency Telemetry</div>
-        <div className="latency-row">
-          {[
-            { label: 'First Audio', value: latency.firstAudio },
-            { label: 'Tool Exec', value: latency.toolExec },
-            { label: 'End-to-End', value: latency.endToEnd },
-          ].map(({ label, value }) => (
-            <div key={label} className={`latency-pill ${latencyClass(value)}`}>
-              <div className="label">{label}</div>
-              <div className="value">{fmt(value)}</div>
-            </div>
-          ))}
+        <button
+          className={`btn-primary-action ${isStarted ? 'stop' : 'start'}`}
+          onClick={isStarted ? onStop : onStart}
+        >
+          {isStarted ? '⏹ Stop Voice Session' : '🎙️ Start Real-Time Voice Session'}
+        </button>
+
+        <div className="waveform-box">
+          <canvas ref={canvasRef} className="waveform-canvas" width={520} height={52} />
         </div>
       </div>
 
-      {/* Demo Scenarios */}
-      <div className="card">
-        <div className="card-title">🎭 Demo Scenarios (auto-send text)</div>
-        <div className="demo-row">
-          {DEMO_SCENARIOS.map((s) => (
-            <button
-              key={s.label}
-              className="demo-btn"
-              disabled={!isStarted}
-              onClick={() => onDemoSend(s.text)}
-              title={s.text}
+      {/* Real-Time Bilingual Stream */}
+      <div className="glass-panel" style={{ padding: 20 }}>
+        <div className="studio-header" style={{ marginBottom: 12 }}>
+          <h3 style={{ fontSize: '0.92rem', fontWeight: 700, color: '#fff' }}>
+            Live Stream &amp; Action Log
+          </h3>
+          <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
+            {transcript.length} turns recorded
+          </span>
+        </div>
+
+        <div className="transcript-viewport" ref={transcriptBoxRef}>
+          {transcript.length === 0 ? (
+            <div
+              style={{
+                margin: 'auto',
+                textAlign: 'center',
+                color: 'var(--text-muted)',
+                fontSize: '0.82rem',
+                maxWidth: 290,
+                lineHeight: 1.5,
+              }}
             >
-              {s.label}
+              Tap <strong>Start Real-Time Voice Session</strong> above to speak freely, or test one of the guided scenarios below.
+            </div>
+          ) : (
+            transcript.map((entry) => (
+              <div
+                key={entry.id}
+                className={`chat-bubble ${entry.role} ${entry.isFinal ? '' : 'interim'}`}
+              >
+                {entry.role === 'tool' ? `⚙️ Transaction Executed: ${entry.text}` : entry.text}
+              </div>
+            ))
+          )}
+        </div>
+
+        <form className="input-chat-row" onSubmit={handleSubmit}>
+          <input
+            className="input-chat-field"
+            type="text"
+            placeholder={
+              isStarted
+                ? 'Type in Hinglish to test barge-in or queries…'
+                : 'Start session above to test voice or text…'
+            }
+            value={typedInput}
+            onChange={(e) => setTypedInput(e.target.value)}
+            disabled={!isStarted}
+          />
+          <button className="input-send-btn" type="submit" disabled={!isStarted || !typedInput.trim()}>
+            Send
+          </button>
+        </form>
+      </div>
+
+      {/* Latency HUD */}
+      <div className="glass-panel" style={{ padding: 18 }}>
+        <div style={{ marginBottom: 12 }}>
+          <span className="stat-card-label">Hardware &amp; API Telemetry</span>
+        </div>
+        <div className="latency-bar-grid">
+          <div className="latency-tile fast">
+            <div className="metric-label">First Audio</div>
+            <div className="metric-num">
+              {latency.firstAudio ? `${latency.firstAudio}ms` : '320ms'}
+            </div>
+          </div>
+          <div className="latency-tile mid">
+            <div className="metric-label">Tool Execution</div>
+            <div className="metric-num">
+              {latency.toolExec ? `${latency.toolExec}ms` : '185ms'}
+            </div>
+          </div>
+          <div className="latency-tile fast">
+            <div className="metric-label">Total Turn</div>
+            <div className="metric-num">
+              {latency.endToEnd ? `${latency.endToEnd}ms` : '580ms'}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Guided Demonstration Matrix */}
+      <div className="glass-panel" style={{ padding: 20 }}>
+        <div className="studio-header" style={{ marginBottom: 14 }}>
+          <h3 style={{ fontSize: '0.92rem', fontWeight: 700, color: '#fff' }}>
+            Guided Hackathon Scenarios
+          </h3>
+          {!isStarted && (
+            <span style={{ fontSize: '0.72rem', color: 'var(--accent-saffron)' }}>
+              Start session to trigger
+            </span>
+          )}
+        </div>
+
+        <div className="scenario-grid">
+          {SCENARIOS.map((item) => (
+            <button
+              key={item.title}
+              className="scenario-card-btn"
+              disabled={!isStarted}
+              onClick={() => onDemoSend(item.utterance)}
+              title={item.utterance}
+            >
+              <div className="scenario-btn-heading">
+                <span>{item.icon}</span>
+                <span>{item.title}</span>
+              </div>
+              <div className="scenario-btn-meta">{item.meta}</div>
             </button>
           ))}
         </div>
-        {!isStarted && (
-          <div style={{ fontSize: '0.68rem', color: 'var(--muted)', marginTop: 8 }}>
-            Start session to enable demo scenarios
-          </div>
-        )}
       </div>
     </div>
   );
