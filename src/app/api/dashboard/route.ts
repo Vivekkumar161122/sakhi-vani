@@ -1,13 +1,13 @@
-import { getDbRepo } from '@/lib/db';
+import { dbRepo } from '@/lib/db';
 import { NextResponse } from 'next/server';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET() {
-  const repo = getDbRepo();
-  const data = await repo.getDashboard();
-  return NextResponse.json({
-    ...data,
-    gemini_configured: Boolean(process.env.GEMINI_API_KEY),
-  });
+  return NextResponse.json(dbRepo.getDashboard());
+}
+
+export async function POST() {
+  dbRepo.resetDemo();
+  return NextResponse.json(dbRepo.getDashboard());
 }

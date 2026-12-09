@@ -1,17 +1,14 @@
-import { getDbRepo } from '@/lib/db';
+import { dbRepo } from '@/lib/db';
 import { NextRequest, NextResponse } from 'next/server';
 import { createHash } from 'node:crypto';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET() {
-  const repo = getDbRepo();
-  const alerts = await repo.getSafetyAlerts();
-  return NextResponse.json(alerts);
+  return NextResponse.json(dbRepo.getSafetyAlerts());
 }
 
 export async function POST(req: NextRequest) {
-  const repo = getDbRepo();
   const body = await req.json();
   const {
     trigger_phrase = 'urgent pickle dispatch',
@@ -26,7 +23,7 @@ export async function POST(req: NextRequest) {
     .slice(0, 16)
     .toUpperCase();
 
-  const alert = await repo.createSafetyAlert({
+  const alert = dbRepo.createSafetyAlert({
     trigger_phrase,
     cover_response,
     location_hint,
@@ -42,4 +39,17 @@ export async function POST(req: NextRequest) {
     },
     { status: 201 }
   );
+}
+
+export async function PATCH(req: NextRequest) {
+  const body = await req.json();
+  const { id, status } = body;
+  if (!id || !['pending', 'acknowledged', 'resolved'].includes(status)) {
+    return NextResponse.json({ error: 'Valid id and status required' }, { status: 400 });
+  }
+  const updated = dbRepo.updateSafetyStatus(Number(id), status);
+  if (!updated) {
+    return NextResponse.json({ error: 'Alert not found' }, { status: 404 });
+  }
+  return NextResponse.json({ alert: updated });
 }

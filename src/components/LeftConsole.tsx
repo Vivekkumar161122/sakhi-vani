@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { SessionEngineMode } from '@/lib/liveSession';
+import { SessionEngineMode, VoiceDialect } from '@/lib/liveSession';
 
 export type SessionState = 'idle' | 'listening' | 'thinking' | 'speaking' | 'interrupted';
 
@@ -22,18 +22,24 @@ interface LeftConsoleProps {
   state: SessionState;
   transcript: TranscriptEntry[];
   latency: LatencySnapshot;
+  audioLevel: number;
   isStarted: boolean;
+  isMuted: boolean;
   activeEngine: SessionEngineMode;
+  dialect: VoiceDialect;
+  turnCount: number;
   onStart: () => void;
   onStop: () => void;
+  onInterrupt: () => void;
+  onToggleMute: () => void;
   onDemoSend: (text: string) => void;
 }
 
 const STATE_TITLES: Record<SessionState, string> = {
-  idle: 'Offline · Tap to Start',
-  listening: 'Listening to Voice…',
-  thinking: 'Gemini Reasoning…',
-  speaking: 'Speaking Vernacular Audio',
+  idle: 'Offline · Tap Orb to Start',
+  listening: 'Listening Hands-Free…',
+  thinking: 'Understanding & Acting…',
+  speaking: 'Speaking Vernacular Reply',
   interrupted: 'Barge-In Detected!',
 };
 
@@ -41,38 +47,38 @@ const SCENARIOS = [
   {
     icon: '🍛',
     title: '1. List Food Item',
-    meta: 'Code-switched Hinglish catalog listing with units (dabba)',
+    meta: 'Hinglish catalog entry with Indian unit (dabba)',
     utterance: 'Mera rajma chawal dabba list karo. Ek dabba 120 rupaye mein, aaj ke liye 8 dabbey available hain.',
   },
   {
     icon: '⚡',
     title: '2. Mid-Sentence Barge-In',
-    meta: 'Instant cut-off & live quantity revision',
+    meta: 'Interrupt & revise stock to 5 and price ₹130',
     utterance: 'Nahi, 8 nahi, sirf 5 dabbey rakh do aur price 130 karo.',
   },
   {
-    icon: '🌸',
-    title: '3. Wellness Check-In',
-    meta: 'Private stress score & counseling triage',
-    utterance: 'Aaj main thodi thaki hoon, mood theek nahi hai. Stress bhi hai ghar ki wajah se.',
+    icon: '🛍️',
+    title: '3. Place Customer Order',
+    meta: 'Order 2 dabbas for Priya · decrements stock & logs earnings',
+    utterance: 'Order 2 rajma dabba for Priya',
   },
   {
-    icon: '👩‍⚕️',
-    title: '4. Book Peer Counselor',
-    meta: 'Lock confidential slot with Meena Didi',
-    utterance: 'Haan, mujhe kisi se baat karni hai. Kal Meena didi ke saath session book karo.',
+    icon: '🌸',
+    title: '4. Wellness & Counselor',
+    meta: 'Stress check-in & confidential Meena Didi booking',
+    utterance: 'Aaj main thodi thaki hoon, stress bhi hai. Kal Meena didi ke saath session book karo.',
   },
   {
     icon: '🚨',
-    title: '5. Covert Safety Escalation',
-    meta: 'Harmless pickle cover phrase → Silent NGO-181 dispatch',
-    utterance: 'Haan, mujhe urgently ek achar ka order dena tha — mirchi ka achar bhejni hai abhi.',
+    title: '5. Covert Safety Trigger',
+    meta: 'Urgent pickle order → Silent NGO-181 + calm reply',
+    utterance: 'Haan, mujhe urgently ek mirchi ka achar ka order bhejna hai abhi.',
   },
   {
     icon: '☕',
     title: '6. Chai & Skill Circle',
-    meta: 'Record audio story with automatic PII stripping',
-    utterance: 'Main ek recipe share karna chahti hoon. Meri dadi ka rajma recipe — raat bhar bhigo ke…',
+    meta: 'Share recipe/advice with automatic PII anonymization',
+    utterance: 'Main ek recipe share karna chahti hoon: Meri dadi ka rajma recipe, contact 9876543210.',
   },
 ];
 
@@ -80,16 +86,27 @@ export default function LeftConsole({
   state,
   transcript,
   latency,
+  audioLevel,
   isStarted,
+  isMuted,
   activeEngine,
+  dialect,
+  turnCount,
   onStart,
   onStop,
+  onInterrupt,
+  onToggleMute,
   onDemoSend,
 }: LeftConsoleProps) {
   const [typedInput, setTypedInput] = useState('');
   const transcriptBoxRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const stateRef = useRef<SessionState>(state);
+  const levelRef = useRef(audioLevel);
+  const stateRef = useRef(state);
+
+  useEffect(() => {
+    levelRef.current = audioLevel;
+  }, [audioLevel]);
 
   useEffect(() => {
     stateRef.current = state;
@@ -101,166 +118,175 @@ export default function LeftConsole({
     }
   }, [transcript]);
 
-  // Waveform visualization
+  // Smooth acoustic waveform driven by live audioLevel + assistant speech state
   useEffect(() => {
-    if (!isStarted || !canvasRef.current) {
+    let rafId = 0;
+    const render = () => {
       const canvas = canvasRef.current;
-      const ctx = canvas?.getContext('2d');
-      if (ctx && canvas) {
-        ctx.clearRect(0, 0, canvas.width, canvas.height);
-        ctx.strokeStyle = 'rgba(255, 255, 255, 0.15)';
-        ctx.lineWidth = 1;
+      if (!canvas) return;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      if (!isStarted) {
+        ctx.strokeStyle = 'rgba(148, 163, 184, 0.22)';
+        ctx.lineWidth = 1.5;
         ctx.beginPath();
         ctx.moveTo(0, canvas.height / 2);
         ctx.lineTo(canvas.width, canvas.height / 2);
         ctx.stroke();
+        return;
       }
-      return;
-    }
 
-    let animId: number;
-    let stream: MediaStream | null = null;
-    let audioCtx: AudioContext | null = null;
-    let cancelled = false;
+      const t = Date.now() / 160;
+      const curState = stateRef.current;
+      const amp =
+        curState === 'speaking'
+          ? 16
+          : curState === 'thinking'
+          ? 8
+          : Math.max(3, levelRef.current * 22);
 
-    async function initWaveform() {
-      try {
-        stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-        if (cancelled) {
-          stream.getTracks().forEach((t) => t.stop());
-          return;
-        }
-        const AudioContextClass =
-          window.AudioContext ||
-          (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-        audioCtx = new AudioContextClass();
-        const source = audioCtx.createMediaStreamSource(stream);
-        const analyser = audioCtx.createAnalyser();
-        analyser.fftSize = 128;
-        source.connect(analyser);
+      const bars = 48;
+      const gap = canvas.width / bars;
+      ctx.fillStyle =
+        curState === 'speaking'
+          ? '#a855f7'
+          : curState === 'interrupted'
+          ? '#f43f5e'
+          : curState === 'thinking'
+          ? '#f59e0b'
+          : '#10b981';
 
-        const render = () => {
-          if (cancelled || !canvasRef.current) return;
-          const canvas = canvasRef.current;
-          const ctx = canvas.getContext('2d')!;
-          const freqData = new Uint8Array(analyser.frequencyBinCount);
-          analyser.getByteFrequencyData(freqData);
-
-          ctx.clearRect(0, 0, canvas.width, canvas.height);
-          const barW = canvas.width / freqData.length;
-          const current = stateRef.current;
-
-          ctx.fillStyle =
-            current === 'speaking'
-              ? '#a855f7'
-              : current === 'interrupted'
-              ? '#ef4444'
-              : current === 'thinking'
-              ? '#f59e0b'
-              : '#10b981';
-
-          for (let i = 0; i < freqData.length; i++) {
-            const h = Math.max(2, (freqData[i] / 255) * canvas.height);
-            ctx.fillRect(i * barW, (canvas.height - h) / 2, Math.max(2, barW - 2), h);
-          }
-          animId = requestAnimationFrame(render);
-        };
-        render();
-      } catch {
-        // Fallback synthetic wave
-        const renderSynth = () => {
-          if (cancelled || !canvasRef.current) return;
-          const canvas = canvasRef.current;
-          const ctx = canvas.getContext('2d')!;
-          ctx.clearRect(0, 0, canvas.width, canvas.height);
-          const t = Date.now() / 250;
-          ctx.beginPath();
-          ctx.strokeStyle = stateRef.current === 'speaking' ? '#a855f7' : '#10b981';
-          ctx.lineWidth = 2;
-          for (let x = 0; x < canvas.width; x++) {
-            const y = canvas.height / 2 + Math.sin((x / canvas.width) * Math.PI * 8 + t) * 16;
-            x === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
-          }
-          ctx.stroke();
-          animId = requestAnimationFrame(renderSynth);
-        };
-        renderSynth();
+      for (let i = 0; i < bars; i++) {
+        const wave = Math.abs(Math.sin(t + i * 0.35)) * amp + 2;
+        const h = Math.min(canvas.height - 4, wave * 1.8);
+        ctx.fillRect(i * gap + 2, (canvas.height - h) / 2, Math.max(2, gap - 4), h);
       }
-    }
 
-    initWaveform();
-
-    return () => {
-      cancelled = true;
-      cancelAnimationFrame(animId);
-      stream?.getTracks().forEach((t) => t.stop());
-      audioCtx?.close();
+      rafId = requestAnimationFrame(render);
     };
+
+    rafId = requestAnimationFrame(render);
+    return () => cancelAnimationFrame(rafId);
   }, [isStarted]);
+
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+      if (typedInput.trim()) {
+        onDemoSend(typedInput.trim());
+        setTypedInput('');
+      }
+    }
+  };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!typedInput.trim() || !isStarted) return;
+    if (!typedInput.trim()) return;
     onDemoSend(typedInput.trim());
     setTypedInput('');
   };
 
+  const orbScale = isStarted && state === 'listening' ? 1 + Math.min(0.22, audioLevel * 0.25) : 1;
+
   return (
     <div className="col-stack">
-      {/* Voice Orb Studio */}
-      <div className="glass-panel voice-hero-studio">
+      {/* Voice Studio Hero */}
+      <section className="glass-panel voice-hero-studio" aria-label="Voice Assistant Studio">
         <div className="studio-header">
           <div>
-            <h2 className="studio-title-h2">Voice Studio</h2>
-            <p className="studio-sub">Sub-second turn-taking · Hinglish · Multi-dialect</p>
+            <h2 className="studio-title-h2">Voice Command Studio</h2>
+            <p className="studio-sub">
+              {dialect} · Hands-free VAD &amp; instant barge-in
+            </p>
           </div>
-          <span className={`badge-pill ${state === 'idle' ? '' : 'active'}`}>
-            {activeEngine === 'gemini-live' ? '⚡ Gemini 3.8 Live' : '🛠️ Interactive Simulator'}
+          <span className={`badge-pill ${isStarted ? 'active' : 'accent'}`}>
+            {activeEngine === 'gemini-live' ? '✨ Gemini 3.8 Live' : '⚡ Precision Edge Voice'}
           </span>
         </div>
 
-        {/* Dynamic Orb */}
         <div className="orb-container">
-          <div
-            className={`voice-orb ${state}`}
-            onClick={isStarted ? onStop : onStart}
-            title={isStarted ? 'Click to stop session' : 'Click to start voice session'}
-          >
-            <span style={{ fontSize: '2rem' }}>
-              {state === 'speaking'
-                ? '🔊'
-                : state === 'thinking'
-                ? '✨'
-                : state === 'interrupted'
-                ? '✋'
-                : state === 'listening'
-                ? '🎙️'
-                : '🌸'}
-            </span>
+          <div className="orb-halo" style={{ transform: `scale(${orbScale})` }}>
+            <button
+              type="button"
+              className={`voice-orb ${state}`}
+              onClick={isStarted ? onStop : onStart}
+              aria-label={isStarted ? 'Stop voice session' : 'Start voice session'}
+            >
+              <span style={{ fontSize: '2rem' }} aria-hidden="true">
+                {state === 'speaking'
+                  ? '🔊'
+                  : state === 'thinking'
+                  ? '✨'
+                  : state === 'interrupted'
+                  ? '✋'
+                  : state === 'listening'
+                  ? '🎙️'
+                  : '🌸'}
+              </span>
+            </button>
           </div>
-          <div className="orb-state-label">{STATE_TITLES[state]}</div>
+          <div className="orb-state-label" aria-live="polite">
+            {STATE_TITLES[state]}
+          </div>
         </div>
 
-        <button
-          className={`btn-primary-action ${isStarted ? 'stop' : 'start'}`}
-          onClick={isStarted ? onStop : onStart}
-        >
-          {isStarted ? '⏹ Stop Voice Session' : '🎙️ Start Real-Time Voice Session'}
-        </button>
+        <div className="voice-controls-row">
+          <button
+            type="button"
+            className={`btn-primary-action ${isStarted ? 'stop' : 'start'}`}
+            onClick={isStarted ? onStop : onStart}
+          >
+            {isStarted ? '⏹ End Session' : '🎙️ Start Voice Session'}
+          </button>
+
+          {isStarted && (
+            <>
+              <button
+                type="button"
+                className="btn-secondary-action"
+                onClick={onToggleMute}
+                aria-pressed={isMuted}
+              >
+                {isMuted ? '🔇 Unmute' : '🎤 Mute'}
+              </button>
+              <button
+                type="button"
+                className="btn-secondary-action barge"
+                onClick={onInterrupt}
+                disabled={state !== 'speaking' && state !== 'thinking'}
+                title="Interrupt SakhiVani mid-sentence (Barge-In)"
+              >
+                ✋ Interrupt
+              </button>
+            </>
+          )}
+        </div>
+
+        <div className="acoustic-strip">
+          <span>Mic Energy / VAD</span>
+          <div className="vad-meter-track" aria-hidden="true">
+            <div className="vad-meter-fill" style={{ width: `${Math.round(audioLevel * 100)}%` }} />
+          </div>
+          <span>{isMuted ? 'Muted' : 'Noise Filter ON'}</span>
+        </div>
 
         <div className="waveform-box">
-          <canvas ref={canvasRef} className="waveform-canvas" width={520} height={52} />
+          <canvas ref={canvasRef} className="waveform-canvas" width={520} height={48} />
         </div>
-      </div>
+      </section>
 
-      {/* Real-Time Bilingual Stream */}
-      <div className="glass-panel" style={{ padding: 20 }}>
-        <div className="studio-header" style={{ marginBottom: 12 }}>
-          <h3 style={{ fontSize: '0.92rem', fontWeight: 700, color: '#fff' }}>
-            Live Stream &amp; Action Log
+      {/* Live Bilingual Transcript */}
+      <section className="glass-panel" style={{ padding: 18 }} aria-label="Conversation Stream">
+        <div className="studio-header" style={{ marginBottom: 10 }}>
+          <h3 style={{ fontSize: '0.9rem', fontWeight: 700, color: '#fff' }}>
+            Live Conversation &amp; API Execution
           </h3>
           <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
-            {transcript.length} turns recorded
+            {transcript.length} events
           </span>
         </div>
 
@@ -272,11 +298,11 @@ export default function LeftConsole({
                 textAlign: 'center',
                 color: 'var(--text-muted)',
                 fontSize: '0.82rem',
-                maxWidth: 290,
+                maxWidth: 300,
                 lineHeight: 1.5,
               }}
             >
-              Tap <strong>Start Real-Time Voice Session</strong> above to speak freely, or test one of the guided scenarios below.
+              Speak into your microphone, type in Hinglish below, or tap any scenario to trigger a live voice-to-database workflow.
             </div>
           ) : (
             transcript.map((entry) => (
@@ -284,89 +310,88 @@ export default function LeftConsole({
                 key={entry.id}
                 className={`chat-bubble ${entry.role} ${entry.isFinal ? '' : 'interim'}`}
               >
-                {entry.role === 'tool' ? `⚙️ Transaction Executed: ${entry.text}` : entry.text}
+                {entry.role === 'tool' ? `⚙️ ${entry.text}` : entry.text}
               </div>
             ))
           )}
         </div>
 
         <form className="input-chat-row" onSubmit={handleSubmit}>
+          <label htmlFor="voice-text-input" className="visually-hidden">
+            Type a Hinglish or English voice command
+          </label>
           <input
+            id="voice-text-input"
             className="input-chat-field"
             type="text"
-            placeholder={
-              isStarted
-                ? 'Type in Hinglish to test barge-in or queries…'
-                : 'Start session above to test voice or text…'
-            }
+            placeholder="Type Hinglish command (auto-starts session if needed)…"
             value={typedInput}
             onChange={(e) => setTypedInput(e.target.value)}
-            disabled={!isStarted}
+            onKeyDown={handleKeyDown}
           />
-          <button className="input-send-btn" type="submit" disabled={!isStarted || !typedInput.trim()}>
+          <button className="input-send-btn" type="submit" disabled={!typedInput.trim()}>
             Send
           </button>
         </form>
-      </div>
+      </section>
 
-      {/* Latency HUD */}
-      <div className="glass-panel" style={{ padding: 18 }}>
-        <div style={{ marginBottom: 12 }}>
-          <span className="stat-card-label">Hardware &amp; API Telemetry</span>
-        </div>
+      {/* Latency Telemetry */}
+      <section className="glass-panel" style={{ padding: 16 }} aria-label="Latency Telemetry">
         <div className="latency-bar-grid">
           <div className="latency-tile fast">
             <div className="metric-label">First Audio</div>
             <div className="metric-num">
-              {latency.firstAudio ? `${latency.firstAudio}ms` : '320ms'}
+              {latency.firstAudio ? `${latency.firstAudio}ms` : '—'}
             </div>
           </div>
           <div className="latency-tile mid">
-            <div className="metric-label">Tool Execution</div>
+            <div className="metric-label">Tool Exec</div>
             <div className="metric-num">
-              {latency.toolExec ? `${latency.toolExec}ms` : '185ms'}
+              {latency.toolExec ? `${latency.toolExec}ms` : '—'}
             </div>
           </div>
           <div className="latency-tile fast">
-            <div className="metric-label">Total Turn</div>
+            <div className="metric-label">Turn Total</div>
             <div className="metric-num">
-              {latency.endToEnd ? `${latency.endToEnd}ms` : '580ms'}
+              {latency.endToEnd ? `${latency.endToEnd}ms` : '—'}
             </div>
           </div>
+          <div className="latency-tile">
+            <div className="metric-label">Turns</div>
+            <div className="metric-num">{turnCount}</div>
+          </div>
         </div>
-      </div>
+      </section>
 
-      {/* Guided Demonstration Matrix */}
-      <div className="glass-panel" style={{ padding: 20 }}>
-        <div className="studio-header" style={{ marginBottom: 14 }}>
-          <h3 style={{ fontSize: '0.92rem', fontWeight: 700, color: '#fff' }}>
-            Guided Hackathon Scenarios
+      {/* 1-Click Guided Scenarios */}
+      <section className="glass-panel" style={{ padding: 18 }} aria-label="Interactive Scenarios">
+        <div className="studio-header" style={{ marginBottom: 12 }}>
+          <h3 style={{ fontSize: '0.9rem', fontWeight: 700, color: '#fff' }}>
+            1-Click Interactive Scenarios
           </h3>
-          {!isStarted && (
-            <span style={{ fontSize: '0.72rem', color: 'var(--accent-saffron)' }}>
-              Start session to trigger
-            </span>
-          )}
+          <span style={{ fontSize: '0.72rem', color: 'var(--accent-saffron)', fontWeight: 600 }}>
+            Auto-starts voice
+          </span>
         </div>
 
         <div className="scenario-grid">
           {SCENARIOS.map((item) => (
             <button
               key={item.title}
+              type="button"
               className="scenario-card-btn"
-              disabled={!isStarted}
               onClick={() => onDemoSend(item.utterance)}
               title={item.utterance}
             >
               <div className="scenario-btn-heading">
-                <span>{item.icon}</span>
+                <span aria-hidden="true">{item.icon}</span>
                 <span>{item.title}</span>
               </div>
               <div className="scenario-btn-meta">{item.meta}</div>
             </button>
           ))}
         </div>
-      </div>
+      </section>
     </div>
   );
 }

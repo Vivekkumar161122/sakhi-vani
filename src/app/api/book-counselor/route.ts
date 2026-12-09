@@ -1,16 +1,13 @@
-import { getDbRepo } from '@/lib/db';
+import { dbRepo } from '@/lib/db';
 import { NextRequest, NextResponse } from 'next/server';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET() {
-  const repo = getDbRepo();
-  const data = await repo.getCounselorData();
-  return NextResponse.json(data);
+  return NextResponse.json(dbRepo.getCounselorData());
 }
 
 export async function POST(req: NextRequest) {
-  const repo = getDbRepo();
   const body = await req.json();
   const { slot_id, user_name, callback_ph, notes, user_id } = body;
 
@@ -18,7 +15,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'slot_id required' }, { status: 400 });
   }
 
-  const result = await repo.bookCounselor({
+  const result = dbRepo.bookCounselor({
     slot_id: Number(slot_id),
     user_name,
     callback_ph,

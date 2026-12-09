@@ -22,8 +22,8 @@
 
 3. **Action Execution Path (Voice → Understanding → Gemini Reasoning → Action Execution → Outcome)**:
    - **Dual Engine Architecture**:
-     - ** Gemini 3.8 Live API Mode**: Client obtains an ephemeral token via `POST /api/token` and opens a direct browser-to-Gemini WebSocket streaming 16kHz PCM audio up and 24kHz PCM down, executing real-time serverless actions with sub-second turn-taking and immediate barge-in cancellation.
-     - **⚡ Interactive Voice Simulator Mode**: A zero-config in-browser voice engine with speech synthesis, live waveforms, and simulated millisecond turn-taking—guaranteeing that judges and evaluators on Vercel can test the end-to-end loop immediately even before configuring cloud API keys.
+     - **Gemini 3.8 Live API Mode**: Client obtains an ephemeral token via `POST /api/token` and opens a direct browser-to-Gemini WebSocket streaming 16kHz PCM audio up and 24kHz PCM down, executing real-time serverless actions with sub-second turn-taking and instant `AudioBufferSourceNode` barge-in cancellation.
+     - **Precision Edge Voice Mode (Zero External Dependencies)**: Uses native browser Speech Recognition (`hi-IN`, `en-IN`, `ta-IN`, `pa-IN`, `bn-IN`), Web Audio RMS Voice Activity Detection (VAD) with acoustic barge-in, a precision multilingual Hinglish NLU parser (`src/lib/voiceNlu.ts`), and Web Speech synthesis—guaranteeing a 100% live voice-to-database experience on Vercel even without cloud API keys.
    - **Transactional Tools Executed**:
      - `upsert_listing`: Publishes or updates homemade food, craft, or mentoring catalog entries.
      - `search_and_book`: Searches offerings and decrements inventory while updating seller earnings.
@@ -61,9 +61,9 @@
 SakhiVani runs natively across:
 - **OS**: macOS, Linux, Windows, iOS, Android.
 - **Browsers**: Chrome, Safari, Edge, Firefox (with automatic linear audio resampling to 16kHz PCM for varying hardware clock rates).
-- **Storage**:
-  - **Vercel / Cloud Ephemeral**: Automatically uses `/tmp/sakhivani-data.json` with in-memory persistence when deployed on Vercel.
-  - **Turso Distributed Cloud**: Optional persistent multi-region libSQL database when `TURSO_DATABASE_URL` is set.
+- **Storage (Zero-Dependency & Vercel-Native)**:
+  - **Zero External DB Dependencies**: Pure Node.js/TypeScript transactional ledger in `src/lib/db.ts` paired with client-synchronized `localStorage` state (`src/lib/clientStore.ts`) so cross-lambda Vercel requests remain 100% consistent with zero external databases required.
+  - **Local Development**: Automatically persists to `./data/sakhivani-data.json`.
 
 ### Local Development
 
@@ -75,9 +75,8 @@ cd sakhi-vani
 # 2. Install dependencies
 npm install
 
-# 3. Configure environment
+# 3. (Optional) Configure Gemini Live API key
 cp .env.local.example .env.local
-# (Optional) Add your GEMINI_API_KEY in .env.local
 
 # 4. Start local development server
 npm run dev
@@ -87,10 +86,8 @@ npm run dev
 ### Deploying to Vercel
 
 1. Import `Vivekkumar161122/sakhi-vani` into [Vercel](https://vercel.com).
-2. (Optional) In Project Settings &gt; Environment Variables, add:
-   - `GEMINI_API_KEY`: Your Gemini API key from Google AI Studio.
-   - `TURSO_DATABASE_URL` &amp; `TURSO_AUTH_TOKEN`: If using Turso distributed cloud database.
-3. Deploy! The application automatically detects its environment and boots up with zero manual configuration.
+2. (Optional) In Project Settings &gt; Environment Variables, add `GEMINI_API_KEY` to enable Gemini 3.8 Live WebSocket audio. If omitted, the app runs seamlessly in **Precision Edge Voice** mode.
+3. Deploy! The application boots with zero external database configuration.
 
 ---
 
